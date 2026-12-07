@@ -1,0 +1,16 @@
+[
+  {
+    "codigo": "JM-M001",
+    "cantidad": 1,
+    "marca": "Yamaha",
+    "modelo": "FZ",
+    "anio": 2020
+  },
+  {
+    "codigo": "JM-M002",
+    "cantidad": 2,
+    "marca": "Honda",
+    "modelo": "CB190R",
+    "anio": 2020
+  }
+]

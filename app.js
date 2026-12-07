@@ -1,407 +1,59 @@
-'use strict';
-
-// Demo-only state. Nothing is transmitted or persisted. Use a real backend
-// and server-side validation/authorization before accepting real customers.
-const products = [
-  { id: 'JM-FR-001', name: 'Pastillas de freno', category: 'Frenos', kind: 'Alternativo', vehicle: 'auto', compatible: 'Toyota Corolla · 2014–2019', stock: 'Disponible', icon: 'disc' },
-  { id: 'JM-FI-002', name: 'Filtro de aire', category: 'Filtros', kind: 'Alternativo', vehicle: 'auto', compatible: 'Volkswagen Gol 1.6 · 2013–2020', stock: 'Disponible', icon: 'filter' },
-  { id: 'JM-KA-003', name: 'Kit de arrastre', category: 'Transmisión', kind: 'Alternativo', vehicle: 'moto', compatible: 'Honda CG 150 · 2010–2015', stock: 'Bajo encargo', icon: 'chain' },
-  { id: 'JM-BU-004', name: 'Bujía de encendido', category: 'Encendido', kind: 'Alternativo', vehicle: 'moto', compatible: 'Yamaha YBR 125 · 2010–2019', stock: 'Disponible', icon: 'plug' },
-  { id: 'JM-AC-005', name: 'Aceite de motor 5W-30', category: 'Lubricantes', kind: 'Alternativo', vehicle: 'auto', compatible: 'Autos · confirmar norma y viscosidad', stock: 'Disponible', icon: 'oil' },
-  { id: 'JM-SU-006', name: 'Amortiguador trasero', category: 'Suspensión', kind: 'Original · ejemplo', vehicle: 'moto', compatible: 'Honda Wave 110 · 2018–2023', stock: 'Bajo encargo', icon: 'spring' }
-];
-const state = { accounts: new Map(), user: null, orders: [], filter: 'all', pendingOrder: null, sequence: 0 };
-const $ = (selector) => document.querySelector(selector);
-const byId = (id) => document.getElementById(id);
-const maxYear = new Date().getFullYear() + 1;
-byId('vehicle-year').max = String(maxYear);
-byId('current-year').textContent = String(new Date().getFullYear());
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-function icon(name, className = 'icon') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', className);
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', '#i-' + name);
-  svg.append(use);
-  return svg;
-}
-function vehicleLabel(user) {
-  return `${user.vehicleType === 'auto' ? 'Auto' : 'Moto'} · ${user.brand} ${user.model} · ${user.year}`;
-}
-function notice(id, message) {
-  const node = byId(id);
-  node.textContent = message;
-  node.hidden = !message;
-}
-function openDialog(id) {
-  const dialog = byId(id);
-  if (!dialog.open) dialog.showModal();
-  document.body.classList.add('modal-open');
-}
-function closeDialog(id) {
-  byId(id).close();
-}
-document.querySelectorAll('dialog').forEach((dialog) => {
-  dialog.addEventListener('close', () => {
-    if (!$('dialog[open]')) document.body.classList.remove('modal-open');
-  });
-});
-document.querySelectorAll('[data-close]').forEach((button) => {
-  button.addEventListener('click', () => closeDialog(button.dataset.close));
-});
-document.querySelectorAll('.privacy-link').forEach((button) => {
-  button.addEventListener('click', () => openDialog('privacy-dialog'));
-});
-const menuButton = $('.menu-toggle');
-function closeMenu() {
-  byId('nav-links').classList.remove('open');
-  menuButton.setAttribute('aria-expanded', 'false');
-  menuButton.setAttribute('aria-label', 'Abrir menú');
-}
-menuButton.addEventListener('click', () => {
-  const open = byId('nav-links').classList.toggle('open');
-  menuButton.setAttribute('aria-expanded', String(open));
-  menuButton.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
-});
-document.querySelectorAll('#nav-links a').forEach((link) => link.addEventListener('click', closeMenu));
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && byId('nav-links').classList.contains('open')) {
-    closeMenu();
-    menuButton.focus();
-  }
-});
-window.matchMedia('(min-width: 801px)').addEventListener('change', (event) => {
-  if (event.matches) closeMenu();
-});
-function normalize(text) {
-  return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-}
-function renderCatalog() {
-  const search = normalize(byId('catalog-search').value.trim());
-  const visible = products.filter((product) =>
-    (state.filter === 'all' || product.vehicle === state.filter) &&
-    normalize(`${product.name} ${product.id} ${product.category} ${product.compatible}`).includes(search)
-  );
-  const fragment = document.createDocumentFragment();
-  visible.forEach((product) => {
-    const card = el('article', 'product-card');
-    const art = el('div', 'product-art');
-    art.append(el('span', 'product-kind', product.kind), icon(product.icon, 'part-icon'), el('span', 'product-ref', product.id));
-    const body = el('div', 'product-body');
-    body.append(el('p', 'product-category', product.category), el('h3', '', product.name), el('p', 'product-compatibility', product.compatible));
-    const bottom = el('div', 'product-bottom');
-    const button = el('button', 'product-button', 'Solicitar / Encargar');
-    button.type = 'button';
-    button.setAttribute('aria-label', `Solicitar ${product.name}`);
-    button.addEventListener('click', () => requestOrder(product.id));
-    bottom.append(el('span', 'stock' + (product.stock === 'Bajo encargo' ? ' order' : ''), product.stock), button);
-    body.append(bottom);
-    card.append(art, body);
-    fragment.append(card);
-  });
-  byId('product-grid').replaceChildren(fragment);
-  byId('catalog-empty').hidden = visible.length > 0;
-  byId('catalog-count').textContent = `${visible.length} repuestos de ejemplo encontrados.`;
-}
-document.querySelectorAll('[data-filter]').forEach((button) => {
-  button.addEventListener('click', () => {
-    state.filter = button.dataset.filter;
-    document.querySelectorAll('[data-filter]').forEach((tab) => {
-      const active = tab === button;
-      tab.classList.toggle('active', active);
-      tab.setAttribute('aria-pressed', String(active));
-    });
-    renderCatalog();
-  });
-});
-byId('catalog-search').addEventListener('input', renderCatalog);
-renderCatalog();
-products.forEach((product) => {
-  const option = el('option', '', `${product.name} · ${product.id}`);
-  option.value = product.id;
-  byId('order-product').append(option);
-});
-
-// Accessible validation: errors are linked to controls and focus moves to
-// the first invalid field. Client-side validation is only a UX aid.
-function setFieldError(id, message) {
-  const field = byId(id);
-  const error = byId(id + '-error');
-  if (error) error.textContent = message;
-  if (message) field.setAttribute('aria-invalid', 'true');
-  else field.removeAttribute('aria-invalid');
-}
-function clearFormErrors(form) {
-  form.querySelectorAll('[aria-invalid]').forEach((field) => field.removeAttribute('aria-invalid'));
-  form.querySelectorAll('.field-error').forEach((error) => { error.textContent = ''; });
-}
-function validateRules(rules) {
-  let firstInvalid = null;
-  rules.forEach(([id, message]) => {
-    setFieldError(id, message);
-    if (message && !firstInvalid) firstInvalid = byId(id);
-  });
-  if (firstInvalid) firstInvalid.focus();
-  return !firstInvalid;
-}
-function value(id) { return byId(id).value.trim(); }
-function emailError(id) {
-  const field = byId(id);
-  return !field.value.trim() ? 'Ingresa tu correo electrónico.' : field.validity.typeMismatch ? 'Ingresa un correo electrónico válido.' : '';
-}
-document.querySelectorAll('form').forEach((form) => {
-  form.addEventListener('input', (event) => {
-    const input = event.target;
-    if (input.id && input.hasAttribute('aria-invalid')) setFieldError(input.id, '');
-  });
-});
-document.querySelectorAll('[data-password]').forEach((button) => {
-  button.addEventListener('click', () => {
-    const input = byId(button.dataset.password);
-    const showing = input.type === 'password';
-    input.type = showing ? 'text' : 'password';
-    button.textContent = showing ? 'Ocultar' : 'Ver';
-    button.setAttribute('aria-label', `${showing ? 'Ocultar' : 'Mostrar'} ${button.dataset.password === 'password-confirm' ? 'confirmación de contraseña' : 'contraseña'}`);
-    button.setAttribute('aria-pressed', String(showing));
-  });
-});
-function resetPasswordVisibility() {
-  document.querySelectorAll('[data-password]').forEach((button) => {
-    byId(button.dataset.password).type = 'password';
-    button.textContent = 'Ver';
-    button.setAttribute('aria-pressed', 'false');
-    button.setAttribute('aria-label', button.dataset.password === 'password-confirm' ? 'Mostrar confirmación de contraseña' : 'Mostrar contraseña');
-  });
-}
-function loading(button, busy, busyText) {
-  if (busy) {
-    button.dataset.originalLabel = button.textContent.trim();
-    button.textContent = busyText;
-    button.disabled = true;
-    button.setAttribute('aria-busy', 'true');
-  } else {
-    button.textContent = button.dataset.originalLabel;
-    button.disabled = false;
-    button.removeAttribute('aria-busy');
-  }
-}
-async function passwordFingerprint(password, salt) {
-  if (!globalThis.crypto || !globalThis.crypto.subtle) throw new Error('SECURE_CONTEXT_REQUIRED');
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-  const hash = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' }, key, 256);
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-const registrationForm = byId('registration-form');
-registrationForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (byId('register-submit').disabled) return;
-  notice('registration-error', '');
-  const password = byId('password').value;
-  const year = Number(value('vehicle-year'));
-  const email = value('email').toLowerCase();
-  const phone = value('phone');
-  const valid = validateRules([
-    ['full-name', value('full-name').length < 3 ? 'Ingresa tu nombre completo (mínimo 3 caracteres).' : ''],
-    ['email', emailError('email') || (state.accounts.has(email) ? 'Esta cuenta ya existe en esta pestaña. Inicia sesión.' : '')],
-    ['phone', !/^[+\d\s().-]+$/.test(phone) || phone.replace(/\D/g, '').length < 7 || phone.replace(/\D/g, '').length > 15 ? 'Ingresa un teléfono de 7 a 15 dígitos, con prefijo si corresponde.' : ''],
-    ['vehicle-type', value('vehicle-type') ? '' : 'Selecciona auto o moto.'],
-    ['vehicle-brand', value('vehicle-brand') ? '' : 'Ingresa la marca.'],
-    ['vehicle-model', value('vehicle-model') ? '' : 'Ingresa el modelo.'],
-    ['vehicle-year', Number.isInteger(year) && year >= 1950 && year <= maxYear ? '' : `Ingresa un año entre 1950 y ${maxYear}.`],
-    ['password', password.length >= 8 && /[A-Za-zÀ-ÿ]/.test(password) && /\d/.test(password) ? '' : 'Usa al menos 8 caracteres, una letra y un número.'],
-    ['password-confirm', byId('password-confirm').value === password && password ? '' : 'Las contraseñas deben coincidir.'],
-    ['privacy-consent', byId('privacy-consent').checked ? '' : 'Debes leer y aceptar el aviso de privacidad.']
-  ]);
-  if (!valid) {
-    notice('registration-error', 'Revisa los campos indicados antes de continuar.');
-    return;
-  }
-  const user = { name: value('full-name'), email, phone, vehicleType: value('vehicle-type'), brand: value('vehicle-brand'), model: value('vehicle-model'), year };
-  const button = byId('register-submit');
-  loading(button, true, 'Creando cuenta…');
-  try {
-    user.salt = crypto.getRandomValues(new Uint8Array(16));
-    user.fingerprint = await passwordFingerprint(password, user.salt);
-    state.accounts.set(email, user);
-    state.user = user;
-    registrationForm.reset();
-    resetPasswordVisibility();
-    renderAccount('¡Cuenta de demostración creada! Ya puedes preparar tus encargos.');
-    continuePendingOrder();
-  } catch (error) {
-    notice('registration-error', error.message === 'SECURE_CONTEXT_REQUIRED' ? 'Abre esta demo desde HTTPS (Netlify) o un servidor local para crear una cuenta de forma segura.' : 'No se pudo crear la cuenta. Revisa que el navegador permita criptografía en HTTPS e inténtalo de nuevo.');
-  } finally { loading(button, false); }
-});
-function renderAccount(message = '') {
-  const loggedIn = Boolean(state.user);
-  byId('registration-panel').hidden = loggedIn;
-  byId('account-panel').hidden = !loggedIn;
-  byId('auth-nav').textContent = loggedIn ? 'Mi cuenta' : 'Registrarse / Iniciar sesión';
-  if (!loggedIn) return;
-  byId('account-name').textContent = `Hola, ${state.user.name}`;
-  byId('account-vehicle').textContent = vehicleLabel(state.user);
-  notice('account-success', message);
-  renderOrders();
-  if (message) byId('account-success').focus({ preventScroll: true });
-}
-function scrollToAccount() {
-  byId('registro').scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-}
-function goRegister() {
-  if (byId('login-dialog').open) closeDialog('login-dialog');
-  scrollToAccount();
-  byId('full-name').focus({ preventScroll: true });
-}
-function startLogin() {
-  byId('login-form').reset();
-  clearFormErrors(byId('login-form'));
-  notice('login-error', '');
-  openDialog('login-dialog');
-}
-byId('auth-nav').addEventListener('click', () => {
-  closeMenu();
-  if (state.user) scrollToAccount();
-  else startLogin();
-});
-byId('open-login').addEventListener('click', startLogin);
-byId('go-register').addEventListener('click', goRegister);
-byId('login-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = byId('login-submit');
-  if (button.disabled) return;
-  notice('login-error', '');
-  if (!validateRules([
-    ['login-email', emailError('login-email')],
-    ['login-password', byId('login-password').value ? '' : 'Ingresa tu contraseña.']
-  ])) return;
-  loading(button, true, 'Comprobando cuenta…');
-  try {
-    const account = state.accounts.get(value('login-email').toLowerCase());
-    const fingerprint = account ? await passwordFingerprint(byId('login-password').value, account.salt) : null;
-    if (!account || fingerprint !== account.fingerprint) {
-      notice('login-error', 'Correo o contraseña incorrectos. Debes usar una cuenta creada en esta pestaña.');
-      byId('login-password').value = '';
-      byId('login-password').focus();
-      return;
-    }
-    state.user = account;
-    byId('login-form').reset();
-    closeDialog('login-dialog');
-    renderAccount('¡Bienvenido de nuevo! Tu sesión de demostración está activa.');
-    scrollToAccount();
-    continuePendingOrder();
-  } catch (_) { notice('login-error', 'No se pudo iniciar sesión. Usa HTTPS o un servidor local e inténtalo nuevamente.'); }
-  finally { loading(button, false); }
-});
-byId('logout').addEventListener('click', () => {
-  state.user = null;
-  state.pendingOrder = null;
-  byId('order-form').reset();
-  renderAccount();
-  notice('registration-notice', 'Sesión cerrada. Puedes volver a iniciar sesión en esta pestaña.');
-  byId('open-login').focus({ preventScroll: true });
-});
-
-function requestOrder(productId = '') {
-  if (!state.user) {
-    state.pendingOrder = { productId };
-    notice('registration-notice', 'Para encargar este repuesto, crea tu cuenta o inicia sesión. Conservaremos tu selección en esta pestaña.');
-    goRegister();
-    return;
-  }
-  openOrder(productId);
-}
-function continuePendingOrder() {
-  if (state.pendingOrder) {
-    const { productId } = state.pendingOrder;
-    state.pendingOrder = null;
-    notice('registration-notice', '');
-    openOrder(productId);
-  }
-}
-function openOrder(productId) {
-  byId('order-form').reset();
-  clearFormErrors(byId('order-form'));
-  notice('order-error', '');
-  byId('order-form-panel').hidden = false;
-  byId('order-success-panel').hidden = true;
-  byId('order-product').value = productId;
-  const product = products.find((item) => item.id === productId);
-  byId('order-piece').value = product ? `${product.name} (${product.id})` : '';
-  byId('order-vehicle').textContent = `Vehículo asociado: ${vehicleLabel(state.user)}`;
-  updateSummary();
-  openDialog('order-dialog');
-}
-['request-custom', 'custom-order', 'account-order'].forEach((id) => byId(id).addEventListener('click', () => requestOrder()));
-byId('order-product').addEventListener('change', () => {
-  const product = products.find((item) => item.id === value('order-product'));
-  byId('order-piece').value = product ? `${product.name} (${product.id})` : '';
-  setFieldError('order-piece', '');
-  updateSummary();
-});
-function updateSummary() {
-  byId('summary-piece').textContent = value('order-piece') || 'Por definir';
-  byId('summary-quantity').textContent = value('order-quantity') || 'Por definir';
-  byId('summary-vehicle').textContent = state.user ? vehicleLabel(state.user) : '';
-  byId('summary-notes').textContent = value('order-notes') || 'Sin notas adicionales';
-}
-byId('order-form').addEventListener('input', updateSummary);
-byId('order-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = byId('order-submit');
-  if (button.disabled) return;
-  notice('order-error', '');
-  if (!state.user) {
-    notice('order-error', 'Inicia sesión antes de registrar tu solicitud.');
-    return;
-  }
-  const quantity = Number(value('order-quantity'));
-  if (!validateRules([
-    ['order-piece', value('order-piece') ? '' : 'Selecciona un repuesto o escribe su código o nombre.'],
-    ['order-quantity', Number.isInteger(quantity) && quantity >= 1 && quantity <= 99 ? '' : 'Ingresa una cantidad entera entre 1 y 99.']
-  ])) {
-    notice('order-error', 'Revisa la pieza y la cantidad antes de enviar.');
-    return;
-  }
-  const order = { email: state.user.email, productId: value('order-product'), piece: value('order-piece'), quantity, notes: value('order-notes'), vehicle: vehicleLabel(state.user), date: new Date() };
-  loading(button, true, 'Registrando solicitud…');
-  try {
-    // Deliberate short delay to demonstrate a loading state; not a network call.
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    order.id = `DEMO-${String(++state.sequence).padStart(4, '0')}`;
-    state.orders.unshift(order);
-    byId('confirmed-order').replaceChildren(buildOrderRecord(order));
-    byId('order-form-panel').hidden = true;
-    byId('order-success-panel').hidden = false;
-    renderOrders();
-    byId('view-orders').focus();
-  } catch (_) { notice('order-error', 'No se pudo registrar la solicitud de demo. Inténtalo otra vez.'); }
-  finally { loading(button, false); }
-});
-function buildOrderRecord(order) {
-  const article = el('article', 'order-record');
-  article.append(el('span', 'record-id', `${order.id} · ${order.date.toLocaleDateString('es', { day: '2-digit', month: 'short', year: 'numeric' })}`), el('h4', '', order.piece));
-  article.append(el('p', '', `Cantidad: ${order.quantity} · ${order.vehicle}`));
-  if (order.notes) article.append(el('p', '', `Notas: ${order.notes}`));
-  article.append(el('span', 'record-state', 'Registrada en demo · No enviada'));
-  return article;
-}
-function renderOrders() {
-  const orders = state.user ? state.orders.filter((order) => order.email === state.user.email) : [];
-  const fragment = document.createDocumentFragment();
-  if (!orders.length) fragment.append(el('p', 'muted', 'Aún no tienes solicitudes. Explora el catálogo o crea un encargo personalizado.'));
-  orders.forEach((order) => fragment.append(buildOrderRecord(order)));
-  byId('order-list').replaceChildren(fragment);
-}
-byId('view-orders').addEventListener('click', () => {
-  closeDialog('order-dialog');
-  scrollToAccount();
-  byId('account-order').focus({ preventScroll: true });
-});
+/* Interfaz JoanMotors. Todo texto no confiable se inserta mediante textContent. */
+(function(){
+ 'use strict';
+ const C=window.JoanCore, $=id=>document.getElementById(id);
+ let cart=[],category='Todos',revision=0,validated=null,lastReceipt=null,selected=null,editing=-1,busy=false,sent=false;
+ const money=C.money;
+ const motion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const el=(tag,cls,content)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(content!==undefined)n.textContent=content;return n;};
+ function message(id,text,type='success'){const n=$(id);n.textContent=text;n.className='feedback '+type;n.hidden=!text;}
+ function readable(error){return error instanceof C.OrderError?error.message:'No pudimos completar esta acción. Revisa el formato e inténtalo de nuevo.';}
+ function normalizeCart(order){return order.lines.map(l=>({codigo:l.codigo,cantidad:l.cantidad,marca:l.marca,modelo:l.modelo,anio:l.anio}));}
+ function contact(){return {nombre:$('customer-name').value,email:$('customer-email').value,telefono:$('customer-phone').value,notas:$('customer-notes').value};}
+ function invalidate(){revision++;validated=null;sent=false;$('send-order').disabled=true;$('order-state').textContent='En preparación';$('order-state').className='pill';$('explanation-steps').replaceChildren();$('explanation-intro').textContent='El pedido cambió. Valídalo otra vez para revisar el resumen actualizado.';$('validation-summary').hidden=true;message('form-feedback','');}
+ function commit(candidate){const order=C.evaluate(candidate);cart=normalizeCart(order);invalidate();renderCart();return order;}
+ function icon(type){
+   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('aria-hidden','true');
+   const shapes={filter:[['rect',{x:24,y:24,width:52,height:52,rx:9}],['path',{d:'M30 34h40M30 44h40M30 54h40M30 64h40M39 24v52M61 24v52'}]],brake:[['circle',{cx:50,cy:50,r:31}],['circle',{cx:50,cy:50,r:12}],['path',{d:'M29 27l8 9M70 29l-9 8M73 62l-11-3M35 73l5-11M22 48l12 1'}]],spark:[['path',{d:'M42 18h16v18H42zM35 36h30v21H35zM40 57h20v25H40zM44 83v6h15M36 43h28M36 50h28M42 63h16M42 70h16M42 77h16'}]],gear:[['circle',{cx:50,cy:50,r:25}],['circle',{cx:50,cy:50,r:10}],['path',{d:'M50 13v12M50 75v12M13 50h12M75 50h12M24 24l9 9M67 67l9 9M24 76l9-9M67 33l9-9'}]]};
+   for(const [tag,attrs] of shapes[type]){const shape=document.createElementNS(svg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))shape.setAttribute(k,v);svg.append(shape);}return svg;
+ }
+ function renderCatalog(){
+   const query=C.text($('search').value,'Búsqueda',80,false).toLocaleLowerCase('es');
+   const products=C.catalog.filter(p=>(category==='Todos'||p.category===category)&&[p.name,p.code,...p.fits.map(f=>f.brand+' '+f.model)].join(' ').toLocaleLowerCase('es').includes(query));
+   $('result-count').textContent=products.length+' repuestos';$('product-grid').replaceChildren();
+   for(const p of products){const card=el('article','product-card');const art=el('div','product-art '+p.icon);art.append(icon(p.icon),el('span','product-category',p.category==='Auto'?'AUTO':'MOTO'));card.append(art);const body=el('div','product-body');body.append(el('p','product-code',p.code),el('h3','',p.name),el('p','product-fit',p.fits.map(f=>`${f.brand} ${f.model} · ${f.from}–${f.to}`).join(' / ')));body.append(el('p','stock '+(p.stock?'':'no-stock'),p.stock?'● '+p.stock+' disponibles':'○ Sin stock'));const bottom=el('div','product-bottom');bottom.append(el('strong','product-price',money(p.price)));const add=el('button','add-button',p.stock?'+ Agregar':'Sin stock');add.type='button';add.disabled=!p.stock;add.setAttribute('aria-label',p.stock?'Agregar '+p.name+' '+p.code:p.name+' sin stock');add.addEventListener('click',()=>openItem(p));bottom.append(add);body.append(bottom);card.append(body);$('product-grid').append(card);}
+   if(!products.length){const empty=el('div','empty-results','No encontramos coincidencias. Prueba con un código, marca o modelo del catálogo.');$('product-grid').append(empty);}
+ }
+ function renderCart(){
+   $('cart-lines').replaceChildren();let order=cart.length?C.evaluate(cart):{units:0,totalCents:0,lines:[]};
+   if(!cart.length){const empty=el('div','empty-cart');empty.append(el('span','empty-icon','＋'),el('h3','','Aquí empieza tu pedido'),el('p','','Agrega un repuesto del catálogo o carga tu listado.'));$('cart-lines').append(empty);}
+   order.lines.forEach((l,i)=>{const row=el('article','cart-line');const head=el('div','cart-line-head');head.append(el('strong','',l.name));const remove=el('button','remove-button','×');remove.type='button';remove.setAttribute('aria-label','Quitar '+l.name+' '+l.marca+' '+l.modelo+' '+l.anio);remove.addEventListener('click',()=>{if(busy)return;cart=cart.filter((_,n)=>n!==i);invalidate();renderCart();message('global-feedback','Repuesto retirado del pedido.');});head.append(remove);row.append(head,el('p','cart-fit',`${l.codigo} · ${l.marca} ${l.modelo} ${l.anio}`));const bottom=el('div','cart-controls');const qty=el('input','cart-quantity');qty.type='text';qty.inputMode='numeric';qty.maxLength=4;qty.value=String(l.cantidad);qty.setAttribute('aria-label','Cantidad de '+l.name+' para '+l.marca+' '+l.modelo+' '+l.anio);qty.addEventListener('input',()=>{if(!busy)invalidate();});qty.addEventListener('change',()=>{if(busy)return;try{const candidate=cart.map((r,n)=>n===i?{...r,cantidad:qty.value}:r);commit(candidate);message('global-feedback','Cantidad actualizada; totales recalculados.');}catch(e){qty.value=String(cart[i].cantidad);message('global-feedback',readable(e)+' La cantidad anterior se conserva.','error');qty.focus();}});const edit=el('button','text-button','Editar vehículo');edit.type='button';edit.addEventListener('click',()=>openItem(C.catalog.find(p=>p.code===l.codigo),i));bottom.append(qty,edit,el('strong','',money(l.subtotalCents)));row.append(bottom,el('p','small muted',`${money(l.priceCents)} × ${l.cantidad}`));$('cart-lines').append(row);});
+   $('units').textContent=String(order.units);$('total').textContent=money(order.totalCents);$('nav-count').textContent=String(order.units);$('mobile-count').textContent=String(order.units);$('mobile-total').textContent=money(order.totalCents);
+ }
+ function openItem(product,index=-1){if(busy)return;selected=product;editing=index;const existing=index>=0?cart[index]:null;$('item-dialog-title').textContent=product.name;$('item-applications').textContent=product.fits.map(f=>`${f.brand} ${f.model} (${f.from}–${f.to})`).join(' / ')+` · ${product.stock} unidades disponibles`;$('item-brand').value=existing?existing.marca:'';$('item-model').value=existing?existing.modelo:'';$('item-year').value=existing?existing.anio:'';$('item-quantity').value=existing?existing.cantidad:'1';$('item-submit').textContent=existing?'Verificar y guardar cambios':'Verificar y agregar';message('item-feedback','');updateItemPreview();$('item-dialog').showModal();$('item-brand').focus();}
+ function updateItemPreview(){if(!selected)return;try{const n=C.integer($('item-quantity').value,'Cantidad',1,C.LIMITS.quantity);$('item-preview').textContent=`${money(selected.price)} × ${n} = ${money(selected.price*n)} · Sujeto a stock y compatibilidad.`;}catch(_){$('item-preview').textContent='Introduce una cantidad entera válida para ver el subtotal.';}}
+ $('item-quantity').addEventListener('input',updateItemPreview);
+ $('close-item').addEventListener('click',()=>$('item-dialog').close());
+ $('item-form').addEventListener('submit',event=>{event.preventDefault();if(busy||!selected)return;try{const raw={codigo:selected.code,cantidad:$('item-quantity').value,marca:$('item-brand').value,modelo:$('item-model').value,anio:$('item-year').value};const candidate=editing>=0?cart.map((l,i)=>i===editing?raw:l):[...cart,raw];commit(candidate);$('item-dialog').close();message('global-feedback','Compatibilidad y stock verificados. Repuesto agregado al pedido.');}catch(e){message('item-feedback',readable(e),'error');}});
+ function download(filename,content,type){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+ $('download-template').addEventListener('click',()=>download('pedido-joanmotors.csv','codigo,cantidad,marca,modelo,anio\nJM-A001,2,Toyota,Corolla,2020\nJM-A004,3,Toyota,Corolla,2020\n','text/csv;charset=utf-8'));
+ function startBusy(label){busy=true;$('order-state').textContent=label;const controls=Array.from(document.querySelectorAll('input,textarea,button'));const previous=controls.map(n=>[n,n.disabled]);controls.forEach(n=>n.disabled=true);return ()=>{previous.forEach(([n,value])=>n.disabled=value);busy=false;$('send-order').disabled=!validated||validated.revision!==revision;};}
+ $('order-file').addEventListener('change',async event=>{if(busy)return;const file=event.target.files[0];if(!file)return;const finish=startBusy('Cargando listado…');message('global-feedback','Cargando y revisando tu listado…','loading');try{if(file.size>C.LIMITS.bytes)throw new C.OrderError('El archivo excede 128 KiB.');const extension=file.name.split('.').pop().toLowerCase();if(!['csv','txt','json'].includes(extension))throw new C.OrderError('Formato no admitido. Usa CSV, TXT delimitado o JSON.');const source=await file.text();await sleep(250);const imported=C.parseList(source,extension);const order=commit([...cart,...imported]);message('global-feedback',`Listado validado: ${imported.length} ítem(s) agrupados añadidos. Pedido actual: ${order.units} unidades, ${money(order.totalCents)}.`);}catch(e){message('global-feedback',readable(e)+' No se modificó tu pedido.','error');}finally{finish();event.target.value='';$('order-state').textContent=sent?'Enviado · demo':validated?'Validado':'En preparación';}});
+ const contactIds=['customer-name','customer-email','customer-phone','customer-notes'];
+ function clearContactErrors(){contactIds.forEach(id=>{$(id).removeAttribute('aria-invalid');$(id+'-error').textContent='';$(id).setAttribute('aria-describedby',id+'-error');});}
+ function verifyContact(){clearContactErrors();const values=contact();const checks=[['customer-name',()=>C.text(values.nombre,'Nombre',80)],['customer-email',()=>C.validateContact({...values,nombre:'Prueba',telefono:'1234567',notas:''})],['customer-phone',()=>C.validateContact({...values,nombre:'Prueba',email:'prueba@example.com',notas:''})],['customer-notes',()=>C.text(values.notas,'Notas',600,false)]];let first=null;for(const [id,fn] of checks){try{fn();}catch(e){$(id).setAttribute('aria-invalid','true');$(id+'-error').textContent=readable(e);if(!first)first=$(id);}}if(first){first.focus();throw new C.OrderError('Revisa los campos marcados antes de continuar.');}if(!$('consent').checked){$('consent').focus();throw new C.OrderError('Confirma que entiendes la simulación y su destino exclusivo a JoanMotors.');}return C.validateContact(values);}
+ contactIds.forEach(id=>{$(id).addEventListener('input',()=>{if(busy)return;invalidate();$(id).removeAttribute('aria-invalid');$(id+'-error').textContent='';});});$('consent').addEventListener('change',()=>{if(!busy)invalidate();});
+ function summaryNodes(order,customer){const fragment=document.createDocumentFragment();fragment.append(el('p','summary-contact',`${customer.nombre} · ${customer.email} · ${customer.telefono}`));if(customer.notas)fragment.append(el('p','summary-notes','Notas: '+customer.notas));const list=el('ul','summary-items');order.lines.forEach(l=>list.append(el('li','',`${l.cantidad} × ${l.name} (${l.codigo}) · ${l.marca} ${l.modelo} ${l.anio} · ${money(l.subtotalCents)}`)));fragment.append(list,el('p','summary-total',`${order.units} unidades · Total de repuestos: ${money(order.totalCents)}`),el('p','small muted','Destino: JoanMotors. Envío e impuestos pendientes de cotización.'));return fragment;}
+ $('contact-form').addEventListener('submit',event=>{event.preventDefault();if(busy)return;try{const order=C.evaluate(cart),customer=verifyContact();validated={revision,order,customer};$('explanation-intro').textContent='Pedido validado. Revisa estos pasos y el resumen antes de simular el envío.';$('explanation-steps').replaceChildren(...order.explanation.map(step=>el('li','',step)));$('validation-summary').replaceChildren(el('h4','','Resumen previo al envío'),summaryNodes(order,customer));$('validation-summary').hidden=false;$('order-state').textContent='Validado';$('order-state').className='pill validated';$('send-order').disabled=false;message('form-feedback','Pedido validado. Revisa el resumen de abajo y luego simula el envío.');$('explanation-panel').scrollIntoView({behavior:motion(),block:'nearest'});}catch(e){validated=null;$('send-order').disabled=true;message('form-feedback',readable(e),'error');}});
+ $('send-order').addEventListener('click',async()=>{if(busy||!validated||validated.revision!==revision)return;let finish;try{verifyContact();const snap=C.receipt(cart,contact());finish=startBusy('Enviando · demo…');message('form-feedback','Simulando envío exclusivamente a JoanMotors…','loading');await sleep(650);lastReceipt=snap;sent=true;validated=null;$('receipt-content').replaceChildren(el('p','receipt-id',`${snap.id} · ${new Date(snap.createdAt).toLocaleString('es')}`),summaryNodes(snap,snap.contact));$('receipt-section').hidden=false;message('form-feedback','Enviado en modo demo. No se transmitieron datos ni se reservó stock.');}catch(e){message('form-feedback',readable(e),'error');}finally{if(finish)finish();$('send-order').disabled=true;if(sent){$('order-state').textContent='Enviado · demo';$('order-state').className='pill validated';$('receipt-title').focus();$('receipt-section').scrollIntoView({behavior:motion()});}}});
+ $('download-receipt').addEventListener('click',()=>{if(lastReceipt)download(lastReceipt.id+'.json',JSON.stringify(lastReceipt,null,2),'application/json;charset=utf-8');});
+ $('new-order').addEventListener('click',()=>{if(busy)return;cart=[];lastReceipt=null;$('contact-form').reset();clearContactErrors();invalidate();renderCart();$('receipt-section').hidden=true;message('global-feedback','Nuevo pedido listo. Los datos del pedido anterior se borraron de la app.');$('search').focus();$('catalogo').scrollIntoView({behavior:motion()});});
+ $('search').addEventListener('input',()=>{try{renderCatalog();}catch(e){message('global-feedback',readable(e),'error');}});
+ document.querySelectorAll('[data-category]').forEach(b=>b.addEventListener('click',()=>{if(busy)return;category=b.dataset.category;document.querySelectorAll('[data-category]').forEach(n=>{const active=n===b;n.classList.toggle('active',active);n.setAttribute('aria-pressed',String(active));});renderCatalog();}));
+ $('open-tests').addEventListener('click',()=>$('tests-dialog').showModal());$('close-tests').addEventListener('click',()=>$('tests-dialog').close());
+ $('run-tests').addEventListener('click',async()=>{if(busy)return;const finish=startBusy('Probando reglas…');message('test-summary','Ejecutando pruebas aisladas; tu pedido no cambia…','loading');try{await sleep(200);const results=window.JoanTests.run();const sample=el('div');const literal='Texto de prueba: <b>NO interpretar</b>';sample.textContent=literal;results.push({group:'Robustez',name:'Renderizado DOM: etiquetas permanecen texto, sin nodos HTML',ok:sample.childElementCount===0&&sample.textContent===literal});$('test-results').replaceChildren();for(const group of ['Precisión','Explicabilidad','Robustez','Equidad','Usabilidad']){const section=el('section','test-group');const groupTests=results.filter(t=>t.group===group);section.append(el('h3','',group+' · '+groupTests.filter(t=>t.ok).length+'/'+groupTests.length));const list=el('ul');groupTests.forEach(t=>list.append(el('li',t.ok?'test-pass':'test-fail',(t.ok?'✓ ':'✕ ')+t.name)));section.append(list);$('test-results').append(section);}const pass=results.filter(t=>t.ok).length;message('test-summary',`${pass}/${results.length} comprobaciones automáticas correctas. Consulta también las pruebas manuales de UX; esto no es una certificación.`,pass===results.length?'success':'error');}finally{finish();$('order-state').textContent=sent?'Enviado · demo':validated?'Validado':'En preparación';}});
+ $('load-example').addEventListener('click',()=>{if(busy)return;try{commit([...cart,{codigo:'JM-A001',cantidad:2,marca:'Toyota',modelo:'Corolla',anio:2020},{codigo:'JM-A004',cantidad:3,marca:'Toyota',modelo:'Corolla',anio:2020}]);$('tests-dialog').close();message('global-feedback','Ejemplo agregado: 55,05 USD en repuestos. Completa tus datos de prueba y valida el pedido.');$('pedido').scrollIntoView({behavior:motion()});}catch(e){message('test-summary',readable(e),'error');}});
+ // Los diálogos nativos gestionan foco y Escape. Nunca se usan innerHTML, eval, cookies ni storage.
+ clearContactErrors();renderCatalog();renderCart();
+})();

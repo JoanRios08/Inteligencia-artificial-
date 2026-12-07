@@ -1,0 +1,81 @@
+{
+  "fecha": "2026-12-07",
+  "motor": "Chromium 149 / Playwright",
+  "reglas_node": "36/36",
+  "reglas_interfaz": "37/37",
+  "checks_navegador": [
+    {
+      "prueba": "Carga completa: ocho repuestos y sin errores JavaScript",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Responsive 320–1440 px: sin desbordamiento y botones de al menos 44 px de alto",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Búsqueda, filtros y estado sin resultados",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Compatibilidad bloqueada sin alterar pedido y agregado manual válido",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Cantidad negativa rechazada con reversión y total consistente",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Edición de vehículo revalida compatibilidad",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Carga CSV válida y agrupación con pedido manual: siete unidades",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Cuatro cargas inválidas: importación atómica conserva pedido y total",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Validación obligatoria, seis pasos y notas HTML renderizadas como texto",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Cambio de contacto e importación válida invalidan envío previo",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Carga y confirmación local: destinatario fijo, sin peticiones de red y sin doble envío",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Comprobante descargado: 10 unidades, 193,15 USD, contacto y notas exactos",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Nuevo pedido elimina datos anteriores de memoria visible",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Importación real de 200 filas: agrupación y total de 2.580,00 USD",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Modo de prueba en interfaz: 37/37 comprobaciones correctas",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Diálogo accesible: Escape cierra y restaura el foco",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Sin errores JavaScript durante el flujo completo; diálogo móvil sin desbordamiento",
+      "resultado": "correcta"
+    },
+    {
+      "prueba": "Apertura directa de index.html funcional",
+      "resultado": "correcta"
+    }
+  ],
+  "limitaciones": "No certificación externa. No ensayo de backend; app local sin backend. Pruebas en Chromium, no en dispositivos físicos ni todos los navegadores."
+}

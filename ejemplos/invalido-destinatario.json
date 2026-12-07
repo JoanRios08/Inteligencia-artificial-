@@ -1,0 +1,10 @@
+[
+  {
+    "codigo": "JM-A001",
+    "cantidad": 1,
+    "marca": "Toyota",
+    "modelo": "Corolla",
+    "anio": 2020,
+    "destinatario": "Otra empresa"
+  }
+]
